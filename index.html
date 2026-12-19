@@ -961,6 +961,8 @@
       populateDropdowns();
       renderInventoryView();
       safeCreateIcons();
+
+      if (typeof window.syncPushToCloud === 'function') window.syncPushToCloud();
     }
 
     // ==================== AUTH & PERMISSIONS ====================
@@ -2460,7 +2462,7 @@
     }
   </script>
 
-  <!-- ==================== FIREBASE REALTIME SYNC (FIXED & STABLE) ==================== -->
+  <!-- ==================== FIREBASE REALTIME SYNC (DIRECT & RELIABLE) ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -2480,83 +2482,63 @@
     const db = getDatabase(app);
     const dbRef = ref(db, "bg_warehouse_sync");
 
-    const SYNC_KEYS = ['wh_companies_v3', 'wh_fields_v3', 'wh_items_v3', 'wh_users_v4'];
-    let isUpdatingFromCloud = false;
-    let pushTimeout = null;
-    let lastLocalPushAt = 0;
+    let isReceiving = false;
+    let lastPushTime = 0;
 
-    // حفظ نسخة أصلية من setItem عشان الاستقبال ميطلقش رفع تاني
-    const originalSetItem = localStorage.setItem;
+    window.syncPushToCloud = function() {
+      if (isReceiving) return;
+      try {
+        lastPushTime = Date.now();
+        const payload = JSON.stringify({
+          wh_companies_v3: JSON.stringify(typeof companies !== 'undefined' ? companies : []),
+          wh_fields_v3: JSON.stringify(typeof customFields !== 'undefined' ? customFields : []),
+          wh_items_v3: JSON.stringify(typeof items !== 'undefined' ? items : []),
+          wh_users_v4: JSON.stringify(typeof users !== 'undefined' ? users : [])
+        });
+        set(dbRef, { payload, updatedAt: lastPushTime })
+          .catch(err => console.error("Firebase push error:", err));
+      } catch (e) {
+        console.error("Sync serialize error:", e);
+      }
+    };
 
-    // استقبال التحديثات من Firebase إلى المتصفح والواجهة مباشرة
     onValue(dbRef, (snapshot) => {
       const data = snapshot.val();
       if (!data || !data.payload) return;
 
-      // تجاهل التحديث لو إحنا لسه رافعينه من الجهاز ده في آخر ثانيتين (عشان ميرجعش الداتا القديمة)
-      if (data.updatedAt && Math.abs(data.updatedAt - lastLocalPushAt) < 2000) return;
+      if (data.updatedAt && Math.abs(data.updatedAt - lastPushTime) < 3000) return;
 
       try {
-        isUpdatingFromCloud = true;
+        isReceiving = true;
         const parsed = JSON.parse(data.payload);
 
-        SYNC_KEYS.forEach((key) => {
-          if (parsed[key] !== undefined) {
-            originalSetItem.call(localStorage, key, parsed[key]);
-          }
-        });
-
-        if (parsed.wh_companies_v3) companies = JSON.parse(parsed.wh_companies_v3);
-        if (parsed.wh_fields_v3) customFields = JSON.parse(parsed.wh_fields_v3);
-        if (parsed.wh_items_v3) items = JSON.parse(parsed.wh_items_v3);
-        if (parsed.wh_users_v4) users = JSON.parse(parsed.wh_users_v4);
+        if (parsed.wh_companies_v3) {
+          localStorage.setItem('wh_companies_v3', parsed.wh_companies_v3);
+          companies = JSON.parse(parsed.wh_companies_v3);
+        }
+        if (parsed.wh_fields_v3) {
+          localStorage.setItem('wh_fields_v3', parsed.wh_fields_v3);
+          customFields = JSON.parse(parsed.wh_fields_v3);
+        }
+        if (parsed.wh_items_v3) {
+          localStorage.setItem('wh_items_v3', parsed.wh_items_v3);
+          items = JSON.parse(parsed.wh_items_v3);
+        }
+        if (parsed.wh_users_v4) {
+          localStorage.setItem('wh_users_v4', parsed.wh_users_v4);
+          users = JSON.parse(parsed.wh_users_v4);
+        }
 
         if (typeof renderDashboardCards === 'function') renderDashboardCards();
         if (typeof populateDropdowns === 'function') populateDropdowns();
         if (typeof renderInventoryView === 'function') renderInventoryView();
         if (typeof safeCreateIcons === 'function') safeCreateIcons();
       } catch (err) {
-        console.error("Firebase sync receive error:", err);
+        console.error("Firebase receive error:", err);
       } finally {
-        setTimeout(() => { isUpdatingFromCloud = false; }, 300);
+        setTimeout(() => { isReceiving = false; }, 400);
       }
     });
-
-    // رفع الداتا كلها مرة واحدة بس بعد استقرار التعديلات (Debounce 400ms)
-    function schedulePushToCloud() {
-      if (isUpdatingFromCloud) return;
-      clearTimeout(pushTimeout);
-      pushTimeout = setTimeout(() => {
-        const allData = {};
-        SYNC_KEYS.forEach((key) => {
-          const val = localStorage.getItem(key);
-          if (val !== null) allData[key] = val;
-        });
-
-        lastLocalPushAt = Date.now();
-        set(dbRef, {
-          payload: JSON.stringify(allData),
-          updatedAt: lastLocalPushAt
-        }).catch((err) => console.error("Firebase sync push error:", err));
-      }, 400);
-    }
-
-    // ربط persistAll الأصلية مباشرة بالرفع المجمع
-    if (typeof window.persistAll === 'function') {
-      const originalPersistAll = window.persistAll;
-      window.persistAll = function() {
-        originalPersistAll.apply(this, arguments);
-        if (!isUpdatingFromCloud) schedulePushToCloud();
-      };
-    }
-
-    // احتياطي لمراقبة أي حفظ مباشر في localStorage
-    localStorage.setItem = function(key, value) {
-      originalSetItem.apply(this, arguments);
-      if (!isUpdatingFromCloud && SYNC_KEYS.includes(key)) {
-        schedulePushToCloud();
-      }
-    };
   </script>
 </body>
 </html>
