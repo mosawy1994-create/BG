@@ -2488,62 +2488,57 @@
   </script>
 
   <!-- ==================== FIREBASE REALTIME SYNC ==================== -->
-  <script type="module">
-    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+ <script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+  import { getDatabase, ref, set, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-    const firebaseConfig = {
-      apiKey: "AIzaSyCk01i6rcrXBtMn6tOzKa28zxH5heEcEgQ",
-      authDomain: "bgshiping.firebaseapp.com",
-      databaseURL: "https://bgshiping-default-rtdb.firebaseio.com",
-      projectId: "bgshiping",
-      storageBucket: "bgshiping.firebasestorage.app",
-      messagingSenderId: "998379588488",
-      appId: "1:998379588488:web:357fbf14caf5f9182cc83d",
-      measurementId: "G-YTBZQT0BZ1"
-    };
+  const firebaseConfig = {
+    apiKey: "AIzaSyCk01i6rcrXBtMn6tOzKa28zxH5heEcEgQ",
+    authDomain: "bgshiping.firebaseapp.com",
+    databaseURL: "https://bgshiping-default-rtdb.firebaseio.com",
+    projectId: "bgshiping",
+    storageBucket: "bgshiping.firebasestorage.app",
+    messagingSenderId: "998379588488",
+    appId: "1:998379588488:web:357fbf14caf5f9182cc83d",
+    measurementId: "G-YTBZQT0BZ1"
+  };
 
-    const app = initializeApp(firebaseConfig);
-    const db = getDatabase(app);
-    const dbRef = ref(db, "bg_warehouse_sync");
+  const app = initializeApp(firebaseConfig);
+  const db = getDatabase(app);
+  const dbRef = ref(db, "bg_warehouse_sync");
 
-    let isReceiving = false;
-    let lastPushTime = 0;
+  let cloudReady = false;
 
-    window.syncPushToCloud = function(c, f, i, u) {
-      if (isReceiving) return;
-      try {
-        lastPushTime = Date.now();
-        const payload = JSON.stringify({
-          wh_companies_v3: JSON.stringify(c),
-          wh_fields_v3: JSON.stringify(f),
-          wh_items_v3: JSON.stringify(i),
-          wh_users_v4: JSON.stringify(u)
-        });
-        set(dbRef, { payload, updatedAt: lastPushTime })
-          .catch(err => console.error("Firebase push error:", err));
-      } catch (e) {
-        console.error("Sync serialize error:", e);
-      }
-    };
-
-    onValue(dbRef, (snapshot) => {
+  get(dbRef)
+    .then((snapshot) => {
       const data = snapshot.val();
-      if (!data || !data.payload) return;
-      if (data.updatedAt && Math.abs(data.updatedAt - lastPushTime) < 3000) return;
-
-      try {
-        isReceiving = true;
+      if (data && data.payload) {
         const parsed = JSON.parse(data.payload);
-        if (typeof window.applyCloudData === 'function') {
+        if (typeof window.applyCloudData === "function") {
           window.applyCloudData(parsed);
         }
-      } catch (err) {
-        console.error("Firebase receive error:", err);
-      } finally {
-        setTimeout(() => { isReceiving = false; }, 400);
       }
+    })
+    .catch((err) => console.error(err))
+    .finally(() => {
+      cloudReady = true;
     });
-  </script>
+
+  window.syncPushToCloud = function(c, f, i, u) {
+    if (!cloudReady) return;
+    try {
+      const payload = JSON.stringify({
+        wh_companies_v3: JSON.stringify(c),
+        wh_fields_v3: JSON.stringify(f),
+        wh_items_v3: JSON.stringify(i),
+        wh_users_v4: JSON.stringify(u)
+      });
+      set(dbRef, { payload, updatedAt: Date.now() })
+        .catch((err) => console.error(err));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+</script>
 </body>
 </html>
