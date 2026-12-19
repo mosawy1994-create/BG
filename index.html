@@ -2445,5 +2445,52 @@
   </script>
 
   <!-- ==================== FIREBASE REALTIME SYNC (BULLETPROOF) ==================== -->
+ <!-- ==================== FIREBASE REALTIME SYNC (BULLETPROOF) ==================== -->
   <script type="module">
-    import { initializeApp
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, get } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCk01i6rcrXBtMn6tOzKa28zxH5heEcEgQ",
+      authDomain: "bgshiping.firebaseapp.com",
+      databaseURL: "https://bgshiping-default-rtdb.firebaseio.com",
+      projectId: "bgshiping",
+      storageBucket: "bgshiping.firebasestorage.app",
+      messagingSenderId: "998379588488",
+      appId: "1:998379588488:web:357fbf14caf5f9182cc83d",
+      measurementId: "G-YTBZQT0BZ1"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const dbRef = ref(db, "bg_warehouse_sync");
+
+    get(dbRef)
+      .then((snapshot) => {
+        const data = snapshot.val();
+        if (data && data.payload) {
+          const parsed = JSON.parse(data.payload);
+          if (typeof window.applyCloudData === "function") {
+            window.applyCloudData(parsed);
+          }
+        }
+      })
+      .catch((err) => console.error("Firebase load error:", err));
+
+    window.syncPushToCloud = function(c, f, i, u) {
+      try {
+        const payload = JSON.stringify({
+          wh_companies_v3: JSON.stringify(c),
+          wh_fields_v3: JSON.stringify(f),
+          wh_items_v3: JSON.stringify(i),
+          wh_users_v4: JSON.stringify(u)
+        });
+        set(dbRef, { payload, updatedAt: Date.now() })
+          .catch((err) => console.error("Firebase push error:", err));
+      } catch (e) {
+        console.error("Sync serialize error:", e);
+      }
+    };
+  </script>
+</body>
+</html>
