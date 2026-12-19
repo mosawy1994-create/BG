@@ -262,15 +262,15 @@
         <div class="flex gap-2">
           <button onclick="switchTab('warehouse')" id="tab-btn-warehouse" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition bg-indigo-600 text-white">
             <i data-lucide="layers" class="w-4 h-4"></i>
-            1. المخزن والفئات والعُهد
+1. المخزن والفئات والعُهد
           </button>
           <button onclick="switchTab('scanner')" id="tab-btn-scanner" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition text-slate-300 hover:bg-slate-700">
             <i data-lucide="scan-line" class="w-4 h-4"></i>
-            2. سكان بالموبايل (صرف واستلام)
+2. سكان بالموبايل (صرف واستلام)
           </button>
           <button onclick="switchTab('labels')" id="tab-btn-labels" class="tab-btn flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition text-slate-300 hover:bg-slate-700">
             <i data-lucide="printer" class="w-4 h-4"></i>
-            3. طباعة ملصقات الباركود
+3. طباعة ملصقات الباركود
           </button>
         </div>
 
@@ -2245,7 +2245,6 @@
     }
 
     async function executeBackupSave(mode = 'auto') {
-      // mode: 'auto' | 'manual'
       const isAutomatic = (mode === 'auto');
       const { dateStr } = getEgyptDateTimeParts();
       const fileName = `Warehouse_Backup_${dateStr}.json`;
@@ -2262,7 +2261,6 @@
       };
       const jsonString = JSON.stringify(payload, null, 2);
 
-      // المحاولة 1: الكتابة المباشرة في المجلد المختار إذا كان الإذن متاحاً
       if (autoBackupDirHandle) {
         const permitted = await verifyOrRequestDirPermission(autoBackupDirHandle, !isAutomatic);
         if (permitted) {
@@ -2289,7 +2287,6 @@
         }
       }
 
-      // المحاولة 2: التنزيل المباشر في مجلد التنزيلات الافتراضي للمتصفح
       try {
         const blob = new Blob([jsonString], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -2326,7 +2323,6 @@
       const { dateStr, hour, minute } = getEgyptDateTimeParts();
       const lastBackupDate = safeReadStorage('localStorage', AUTO_BACKUP_STORAGE_KEY);
 
-      // الساعة 3:30 مساءً بتوقيت مصر (15:30) أو بعدها إذا لم تُؤخذ نسخة اليوم بعد
       const isTimeReached = (hour > 15) || (hour === 15 && minute >= 30);
       if (lastBackupDate !== dateStr && isTimeReached) {
         autoBackupInProgress = true;
@@ -2338,7 +2334,6 @@
       }
     }
 
-    // زر اختبار الباكب التلقائي فوراً
     async function testAutoBackupNow() {
       if (!hasPerm('canBackup')) {
         showToast('ليس لديك صلاحية النسخ الاحتياطي', 'error');
@@ -2349,7 +2344,6 @@
       await executeBackupSave('auto');
     }
 
-    // إعادة تنشيط إذن المجلد عند أي ضغطة للمستخدم في الصفحة
     document.addEventListener('click', async () => {
       if (autoBackupDirHandle) {
         try {
@@ -2464,6 +2458,95 @@
     } else {
       initApp();
     }
+  </script>
+
+  <!-- ==================== FIREBASE REALTIME SYNC (bgshiping) ==================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCk01i6rcrXBtMn6tOzKa28zxH5heEcEgQ",
+      authDomain: "bgshiping.firebaseapp.com",
+      databaseURL: "https://bgshiping-default-rtdb.firebaseio.com",
+      projectId: "bgshiping",
+      storageBucket: "bgshiping.firebasestorage.app",
+      messagingSenderId: "998379588488",
+      appId: "1:998379588488:web:357fbf14caf5f9182cc83d",
+      measurementId: "G-YTBZQT0BZ1"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const dbRef = ref(db, "bg_warehouse_sync");
+
+    const SYNC_KEYS = ['wh_companies_v3', 'wh_fields_v3', 'wh_items_v3', 'wh_users_v4'];
+    let isUpdatingFromCloud = false;
+
+    onValue(dbRef, (snapshot) => {
+      const data = snapshot.val();
+      if (!data || !data.payload) return;
+
+      try {
+        isUpdatingFromCloud = true;
+        const parsed = JSON.parse(data.payload);
+
+        if (parsed.wh_companies_v3) {
+          localStorage.setItem('wh_companies_v3', parsed.wh_companies_v3);
+          if (typeof companies !== 'undefined') companies = JSON.parse(parsed.wh_companies_v3);
+        }
+        if (parsed.wh_fields_v3) {
+          localStorage.setItem('wh_fields_v3', parsed.wh_fields_v3);
+          if (typeof customFields !== 'undefined') customFields = JSON.parse(parsed.wh_fields_v3);
+        }
+        if (parsed.wh_items_v3) {
+          localStorage.setItem('wh_items_v3', parsed.wh_items_v3);
+          if (typeof items !== 'undefined') items = JSON.parse(parsed.wh_items_v3);
+        }
+        if (parsed.wh_users_v4) {
+          localStorage.setItem('wh_users_v4', parsed.wh_users_v4);
+          if (typeof users !== 'undefined') users = JSON.parse(parsed.wh_users_v4);
+        }
+
+        if (typeof renderDashboardCards === 'function') renderDashboardCards();
+        if (typeof populateDropdowns === 'function') populateDropdowns();
+        if (typeof renderInventoryView === 'function') renderInventoryView();
+        if (typeof safeCreateIcons === 'function') safeCreateIcons();
+      } catch (err) {
+        console.error("Firebase sync receive error:", err);
+      } finally {
+        setTimeout(() => { isUpdatingFromCloud = false; }, 500);
+      }
+    });
+
+    function pushToCloud() {
+      if (isUpdatingFromCloud) return;
+      const allData = {};
+      SYNC_KEYS.forEach((key) => {
+        const val = localStorage.getItem(key);
+        if (val !== null) allData[key] = val;
+      });
+      set(dbRef, {
+        payload: JSON.stringify(allData),
+        updatedAt: Date.now()
+      }).catch((err) => console.error("Firebase sync push error:", err));
+    }
+
+    if (typeof window.persistAll === 'function') {
+      const originalPersistAll = window.persistAll;
+      window.persistAll = function() {
+        originalPersistAll.apply(this, arguments);
+        if (!isUpdatingFromCloud) pushToCloud();
+      };
+    }
+
+    const originalSetItem = localStorage.setItem;
+    localStorage.setItem = function(key, value) {
+      originalSetItem.apply(this, arguments);
+      if (!isUpdatingFromCloud && SYNC_KEYS.includes(key)) {
+        pushToCloud();
+      }
+    };
   </script>
 </body>
 </html>
