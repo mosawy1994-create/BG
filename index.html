@@ -962,8 +962,33 @@
       renderInventoryView();
       safeCreateIcons();
 
-      if (typeof window.syncPushToCloud === 'function') window.syncPushToCloud();
+      if (typeof window.syncPushToCloud === 'function') {
+        window.syncPushToCloud(companies, customFields, items, users);
+      }
     }
+
+    window.applyCloudData = function(parsed) {
+      if (parsed.wh_companies_v3) {
+        safeWriteStorage('localStorage', 'wh_companies_v3', parsed.wh_companies_v3);
+        companies = JSON.parse(parsed.wh_companies_v3);
+      }
+      if (parsed.wh_fields_v3) {
+        safeWriteStorage('localStorage', 'wh_fields_v3', parsed.wh_fields_v3);
+        customFields = JSON.parse(parsed.wh_fields_v3);
+      }
+      if (parsed.wh_items_v3) {
+        safeWriteStorage('localStorage', 'wh_items_v3', parsed.wh_items_v3);
+        items = JSON.parse(parsed.wh_items_v3);
+      }
+      if (parsed.wh_users_v4) {
+        safeWriteStorage('localStorage', 'wh_users_v4', parsed.wh_users_v4);
+        users = JSON.parse(parsed.wh_users_v4);
+      }
+      renderDashboardCards();
+      populateDropdowns();
+      renderInventoryView();
+      safeCreateIcons();
+    };
 
     // ==================== AUTH & PERMISSIONS ====================
     async function completeAppLogin(found) {
@@ -2462,7 +2487,7 @@
     }
   </script>
 
-  <!-- ==================== FIREBASE REALTIME SYNC (DIRECT & RELIABLE) ==================== -->
+  <!-- ==================== FIREBASE REALTIME SYNC ==================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
     import { getDatabase, ref, set, onValue } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -2485,15 +2510,15 @@
     let isReceiving = false;
     let lastPushTime = 0;
 
-    window.syncPushToCloud = function() {
+    window.syncPushToCloud = function(c, f, i, u) {
       if (isReceiving) return;
       try {
         lastPushTime = Date.now();
         const payload = JSON.stringify({
-          wh_companies_v3: JSON.stringify(typeof companies !== 'undefined' ? companies : []),
-          wh_fields_v3: JSON.stringify(typeof customFields !== 'undefined' ? customFields : []),
-          wh_items_v3: JSON.stringify(typeof items !== 'undefined' ? items : []),
-          wh_users_v4: JSON.stringify(typeof users !== 'undefined' ? users : [])
+          wh_companies_v3: JSON.stringify(c),
+          wh_fields_v3: JSON.stringify(f),
+          wh_items_v3: JSON.stringify(i),
+          wh_users_v4: JSON.stringify(u)
         });
         set(dbRef, { payload, updatedAt: lastPushTime })
           .catch(err => console.error("Firebase push error:", err));
@@ -2505,34 +2530,14 @@
     onValue(dbRef, (snapshot) => {
       const data = snapshot.val();
       if (!data || !data.payload) return;
-
       if (data.updatedAt && Math.abs(data.updatedAt - lastPushTime) < 3000) return;
 
       try {
         isReceiving = true;
         const parsed = JSON.parse(data.payload);
-
-        if (parsed.wh_companies_v3) {
-          localStorage.setItem('wh_companies_v3', parsed.wh_companies_v3);
-          companies = JSON.parse(parsed.wh_companies_v3);
+        if (typeof window.applyCloudData === 'function') {
+          window.applyCloudData(parsed);
         }
-        if (parsed.wh_fields_v3) {
-          localStorage.setItem('wh_fields_v3', parsed.wh_fields_v3);
-          customFields = JSON.parse(parsed.wh_fields_v3);
-        }
-        if (parsed.wh_items_v3) {
-          localStorage.setItem('wh_items_v3', parsed.wh_items_v3);
-          items = JSON.parse(parsed.wh_items_v3);
-        }
-        if (parsed.wh_users_v4) {
-          localStorage.setItem('wh_users_v4', parsed.wh_users_v4);
-          users = JSON.parse(parsed.wh_users_v4);
-        }
-
-        if (typeof renderDashboardCards === 'function') renderDashboardCards();
-        if (typeof populateDropdowns === 'function') populateDropdowns();
-        if (typeof renderInventoryView === 'function') renderInventoryView();
-        if (typeof safeCreateIcons === 'function') safeCreateIcons();
       } catch (err) {
         console.error("Firebase receive error:", err);
       } finally {
